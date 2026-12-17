@@ -112,19 +112,46 @@ func run() (runErr error) {
 	sigc := make(chan os.Signal, 1)
 	signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigc)
-	serverErrors := make(chan error, 1)
+	serverErrors := make(chan error, 2)
+
 	go func() {
-		serverErrors <- httpServer.ListenAndServeTLS("/etc/letsencrypt/live/pixelbonus.com/fullchain.pem", "/etc/letsencrypt/live/pixelbonus.com/privkey.pem")
+		serverErrors <- httpServer.ListenAndServeTLS(
+			"/etc/letsencrypt/live/pixelbonus.com/fullchain.pem",
+			"/etc/letsencrypt/live/pixelbonus.com/privkey.pem")
 	}()
+
+	redirect := &http.Server{
+		Addr:    ":80",
+		Handler: redirectHandler(cfg.BaseURL),
+	}
+
+	go func() {
+		serverErrors <- redirect.ListenAndServe()
+	}()
+
 	select {
 	case err := <-serverErrors:
 		if err != http.ErrServerClosed {
-			return fmt.Errorf("HTTPS server on %s: %w", httpServer.Addr, err)
+			return fmt.Errorf("HTTP/HTTPS server error: %w", err)
 		}
 		return nil
 	case <-sigc:
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return httpServer.Shutdown(ctx)
+	redirectErr := redirect.Shutdown(ctx)
+	httpsErr := httpServer.Shutdown(ctx)
+
+	if redirectErr != nil {
+		return redirectErr
+	}
+
+	return httpsErr
+}
+
+func redirectHandler(baseURL string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, baseURL+r.URL.RequestURI(),
+			http.StatusMovedPermanently)
+	}
 }
