@@ -14,6 +14,7 @@ type FileReader func(string) (io.ReadCloser, error)
 
 type Config struct {
 	Port              int
+	HTTPRedirectPort  int
 	LogDir            string
 	TemplateDir       string
 	BaseURL           string
@@ -58,6 +59,12 @@ func Load(env map[string]string, fileReader FileReader) (Config, error) {
 					return Config{}, fmt.Errorf("invalid port: %s", value)
 				}
 				cfg.Port = port
+			case "http_redirect_port":
+				port, err := strconv.Atoi(value)
+				if err != nil || port < 0 || port > 65535 {
+					return Config{}, fmt.Errorf("invalid HTTP redirect port: %s", value)
+				}
+				cfg.HTTPRedirectPort = port
 			case "log_dir":
 				cfg.LogDir = value
 			case "template_dir":
@@ -86,6 +93,9 @@ func Load(env map[string]string, fileReader FileReader) (Config, error) {
 	}
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = "https://pixelbonus.com"
+	}
+	if cfg.HTTPRedirectPort == cfg.Port {
+		return Config{}, fmt.Errorf("HTTP redirect and HTTPS ports must be different")
 	}
 	return cfg, nil
 }

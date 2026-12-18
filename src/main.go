@@ -109,19 +109,36 @@ func run() (runErr error) {
 		Addr:    ":" + strconv.Itoa(cfg.Port),
 		Handler: server.Routes(),
 	}
+	defer httpServer.Close()
 	sigc := make(chan os.Signal, 1)
 	signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigc)
-	serverErrors := make(chan error, 1)
+	serverErrors := make(chan error, 2)
+	if cfg.HTTPRedirectPort != 0 {
+		redirect, err := web.CouponHTTPSRedirect(cfg.BaseURL)
+		if err != nil {
+			return err
+		}
+		redirectServer := &http.Server{
+			Addr:              ":" + strconv.Itoa(cfg.HTTPRedirectPort),
+			Handler:           redirect,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		defer redirectServer.Close()
+		go func() {
+			if err := redirectServer.ListenAndServe(); err != http.ErrServerClosed {
+				serverErrors <- fmt.Errorf("HTTP coupon redirect server on %s: %w", redirectServer.Addr, err)
+			}
+		}()
+	}
 	go func() {
-		serverErrors <- httpServer.ListenAndServeTLS("/etc/letsencrypt/live/pixelbonus.com/fullchain.pem", "/etc/letsencrypt/live/pixelbonus.com/privkey.pem")
+		if err := httpServer.ListenAndServeTLS("/etc/letsencrypt/live/pixelbonus.com/fullchain.pem", "/etc/letsencrypt/live/pixelbonus.com/privkey.pem"); err != http.ErrServerClosed {
+			serverErrors <- fmt.Errorf("HTTPS server on %s: %w", httpServer.Addr, err)
+		}
 	}()
 	select {
 	case err := <-serverErrors:
-		if err != http.ErrServerClosed {
-			return fmt.Errorf("HTTPS server on %s: %w", httpServer.Addr, err)
-		}
-		return nil
+		return err
 	case <-sigc:
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -46,14 +46,14 @@ func TestPrivacyPolicyConfig(t *testing.T) {
 func TestLoadConfigFromFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "pixelbonus.conf")
-	if err := ioutil.WriteFile(path, []byte("port=8443\nlog_dir=logs\ntemplate_dir=templates\nbase_url=https://example.com\n"), 0644); err != nil {
+	if err := ioutil.WriteFile(path, []byte("port=8443\nhttp_redirect_port=8080\nlog_dir=logs\ntemplate_dir=templates\nbase_url=https://example.com\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(map[string]string{"PIXELBONUS_CONFIG": path}, func(path string) (io.ReadCloser, error) { return os.Open(path) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Port != 8443 || cfg.BaseURL != "https://example.com" {
+	if cfg.Port != 8443 || cfg.HTTPRedirectPort != 8080 || cfg.BaseURL != "https://example.com" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 }

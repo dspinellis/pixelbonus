@@ -3,6 +3,7 @@ package tests
 import (
 	"io/ioutil"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"pixelbonus/src/courses"
 	"pixelbonus/src/redemption"
 	"pixelbonus/src/session"
+	"pixelbonus/src/web"
 )
 
 func TestSignedInHomeNavigation(t *testing.T) {
@@ -77,6 +79,14 @@ func TestLanguageSwitchKeepsCurrentURL(t *testing.T) {
 func TestRedemptionURLPrefillsCode(t *testing.T) {
 	ts, db, _ := newTestServer(t)
 	defer ts.Close()
+	https := httptest.NewTLSServer(ts.Config.Handler)
+	defer https.Close()
+	redirect, err := web.CouponHTTPSRedirect(https.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainHTTP := httptest.NewServer(redirect)
+	defer plainHTTP.Close()
 	id := upsertTestInstructor(t, db)
 	course, err := (&courses.Service{DB: db}).CreateCourse(testContext(), id, courses.CreateCourseInput{Name: "Testing", GradingMethod: courses.ValidGradingMethods[0]})
 	if err != nil {
@@ -85,15 +95,33 @@ func TestRedemptionURLPrefillsCode(t *testing.T) {
 	code := "00112233445566778899AABBCCDDEEFF00112233"
 	seedCoupon(t, db, course.ID, code)
 	encoded := redemption.EncodeTokenForURL(code)
-	for _, path := range []string{"/redeem?hash=" + code, "/redeem?code=" + code, "/redeem?c=" + code, "/redeem?c=" + encoded, "/r?c=" + encoded} {
-		resp, err := http.Get(ts.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, _ := ioutil.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `value="`+code+`"`) {
-			t.Fatalf("coupon missing from %s: %d", path, resp.StatusCode)
+	paths := []struct {
+		path string
+		code string
+	}{
+		{"/redeem?hash=" + strings.ToLower(code), strings.ToLower(code)},
+		{"/redeem?code=" + code, code},
+		{"/redeem?c=" + code, code},
+		{"/redeem?c=" + encoded, code},
+		{"/r?c=" + encoded, code},
+	}
+	for _, base := range []string{https.URL, plainHTTP.URL} {
+		for _, tc := range paths {
+			resp, err := https.Client().Get(base + tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := ioutil.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := resp.Request.URL.String(); got != https.URL+tc.path {
+				t.Fatalf("unexpected redemption destination for %s: %s", base+tc.path, got)
+			}
+			if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `value="`+tc.code+`"`) {
+				t.Fatalf("coupon missing from %s: %d", base+tc.path, resp.StatusCode)
+			}
 		}
 	}
 }

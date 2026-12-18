@@ -167,6 +167,11 @@ uses that certificate path regardless of `base_url`.
    Initialization requires permission to create the selected database. For an
    existing database, start the service normally; it only adds missing tables.
 
+   Set `http_redirect_port=80` and allow inbound TCP port 80 to support older
+   coupon QR codes that open over HTTP. PixelBonus redirects those requests
+   to `base_url` over HTTPS with the coupon query intact. Set the port to
+   `0` or omit it if a separate web server already handles the redirects.
+
 4. Install the unit and the [Certbot deploy hook](deploy/pixelbonus-certbot-hook.sh).
    The hook grants the service user read access to the certificate and private
    key, including directory traversal, and restarts an active service after
